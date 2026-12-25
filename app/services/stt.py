@@ -62,8 +62,8 @@ class EvonSTTProvider(STTProvider):
     ) -> str:
         try:
             response = requests.post(
-                f"{self._base_url}/transcribe",
-                headers={"Authorization": f"Bearer {self._api_key}"},
+                self._base_url,
+                headers={"X-API-Key-ID": self._api_key},
                 files={
                     "audio_file": (
                         filename,

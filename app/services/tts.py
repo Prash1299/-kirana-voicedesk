@@ -58,7 +58,7 @@ class EvonTTSProvider(TTSProvider):
             raise ValueError("Text cannot be empty.")
 
         headers = {
-            "Authorization": f"Bearer {self._api_key}",
+            "X-API-Key-ID": self._api_key,
             "Content-Type": "application/json",
         }
 
@@ -66,15 +66,18 @@ class EvonTTSProvider(TTSProvider):
             "text": text.strip(),
             "language": language,
             "voice": "Nalini",
+            "model": "timbre-v2.5",
             "speed": 1.0,
-            "container": "mp3",
-            "sample_rate": 48000,
-            "bitrate": "128k",
+            "audio_config": {
+                "container": "mp3",
+                "sample_rate": 48000,
+                "bitrate": "128k",
+            },
         }
 
         try:
             response = requests.post(
-                f"{self._base_url}/synthesize",
+                f"{self._base_url}/inference",
                 headers=headers,
                 json=body,
                 timeout=30,
