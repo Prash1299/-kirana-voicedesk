@@ -22,24 +22,15 @@ def test_interpret_order_parses_json(monkeypatch):
     class FakeResponse:
         choices = [FakeChoice()]
 
-    class FakeCompletions:
-        def create(self, **kwargs):
-            assert kwargs["model"] == "openai/gpt-oss-20b"
-            assert kwargs["response_format"] == {"type": "json_object"}
-            return FakeResponse()
-
-    class FakeClient:
-        class chat:
-            class completions:
-                create = FakeCompletions().create
-
-    monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    monkeypatch.setenv("REASONING_PROVIDER", "groq")
-    monkeypatch.setenv("REASONING_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setenv("EVON_API_KEY", "test-key")
+    monkeypatch.setenv("EVON_BASE_URL", "https://api.evon.ai/v1")
+    monkeypatch.setenv("EVON_MODEL_NAME", "evon-reasoning-1")
+    monkeypatch.setenv("EVON_MODE", "enabled")
+    monkeypatch.setenv("REASONING_PROVIDER", "evon")
 
     # Mock at the provider level since reasoning delegates to the provider.
     monkeypatch.setattr(
-        reasoning_provider.GroqReasoningProvider,
+        reasoning_provider.EvonReasoningProvider,
         "interpret_order",
         lambda self, transcript, current_items, inventory_catalog: {
             "intent": "update_order",
@@ -72,8 +63,9 @@ def test_interpret_order_parses_json(monkeypatch):
 
 
 def test_missing_api_key_fails_safely(monkeypatch):
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("EVON_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("EVON_MODE", "disabled")
 
     try:
         reasoning.interpret_order(

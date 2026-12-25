@@ -21,18 +21,22 @@ if env_path.exists():
 
 REQUIRED = [
     ("DATABASE_URL", "Database connection string (SQLite or PostgreSQL)"),
-    ("PRISMA_API_KEY", "Gnani Prisma Speech-to-Text API key"),
-    ("TIMBRE_API_KEY", "Gnani Timbre Text-to-Speech API key"),
-    ("GROQ_API_KEY", "Groq reasoning model API key"),
+    ("EVON_API_KEY", "Evon unified API key (STT, TTS, and reasoning)"),
+    ("EVON_BASE_URL", "Evon API base URL"),
+    ("EVON_STT_BASE_URL", "Evon STT endpoint base URL"),
+    ("EVON_TTS_BASE_URL", "Evon TTS endpoint base URL"),
+    ("EVON_MODEL_NAME", "Evon reasoning model name"),
 ]
 
 OPTIONAL = [
-    ("REASONING_PROVIDER", "groq", "Reasoning provider (groq or evon)"),
-    ("REASONING_MODEL", "openai/gpt-oss-20b", "Reasoning model name"),
-    ("EVON_MODE", "disabled", "Evon provider mode"),
-    ("EVON_BASE_URL", "", "Evon API base URL"),
-    ("EVON_API_KEY", "", "Evon API key"),
-    ("EVON_MODEL_NAME", "", "Evon model name"),
+    ("EVON_MODE", "enabled", "Evon provider mode (enabled/disabled)"),
+    ("PRISMA_API_KEY", "", "Gnani Prisma STT API key (fallback)"),
+    ("PRISMA_BASE_URL", "https://api.vachana.ai/stt/v3", "Gnani Prisma STT base URL"),
+    ("TIMBRE_API_KEY", "", "Gnani Timbre TTS API key (fallback)"),
+    ("TIMBRE_BASE_URL", "https://api.vachana.ai/api/v1/tts/inference", "Gnani Timbre TTS base URL"),
+    ("GROQ_API_KEY", "", "Groq reasoning API key (fallback)"),
+    ("REASONING_PROVIDER", "evon", "Reasoning provider (evon or groq)"),
+    ("REASONING_MODEL", "evon-reasoning-1", "Reasoning model name"),
 ]
 
 MISSING = []
@@ -74,4 +78,3 @@ if MISSING:
 
 print("All required environment variables are configured.")
 print()
-

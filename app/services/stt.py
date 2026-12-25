@@ -1,7 +1,6 @@
 """Speech-to-text provider abstraction with fallback support.
 
-Supports Gnani Prisma as the primary provider.  The interface is designed so
-additional STT providers can be added later without changing the call sites.
+Evon is the primary STT provider.  Gnani Prisma is available as a fallback.
 """
 
 from __future__ import annotations
@@ -43,8 +42,71 @@ class STTProvider(ABC):
         """Human-readable provider name."""
 
 
+class EvonSTTProvider(STTProvider):
+    """Evon speech-to-text provider (primary)."""
+
+    def __init__(self, api_key: str, base_url: str):
+        self._api_key = api_key
+        self._base_url = base_url.rstrip("/")
+
+    @property
+    def name(self) -> str:
+        return "evon"
+
+    def transcribe(
+        self,
+        audio_bytes: bytes,
+        filename: str,
+        content_type: str,
+        language_code: str = "hi-IN",
+    ) -> str:
+        try:
+            response = requests.post(
+                f"{self._base_url}/transcribe",
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                files={
+                    "audio_file": (
+                        filename,
+                        audio_bytes,
+                        content_type,
+                    )
+                },
+                data={
+                    "language_code": language_code,
+                    "format": "transcribe",
+                },
+                timeout=60,
+            )
+
+            if not response.ok:
+                logger.warning("Evon STT HTTP status: %s", response.status_code)
+                logger.warning("Evon STT response: %s", response.text[:1000])
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Evon STT transcription failed (HTTP {response.status_code}).",
+                )
+
+            result = response.json()
+            transcript = result.get("transcript", "").strip()
+
+            if not transcript:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Evon STT returned an empty transcript.",
+                )
+
+            return transcript
+
+        except requests.RequestException as exc:
+            logger.error("Evon STT connection error: %s", str(exc))
+            raise HTTPException(
+                status_code=502,
+                detail="Could not connect to Evon STT.",
+            ) from exc
+
+
 class PrismaSTTProvider(STTProvider):
-    """Gnani Prisma V2.5 speech-to-text provider."""
+    """Gnani Prisma V2.5 speech-to-text provider (fallback)."""
 
     def __init__(self, api_key: str, base_url: str):
         self._api_key = api_key
@@ -106,6 +168,14 @@ class PrismaSTTProvider(STTProvider):
             ) from exc
 
 
+def _build_evon_stt_provider() -> Optional[STTProvider]:
+    api_key = os.getenv("EVON_API_KEY")
+    base_url = os.getenv("EVON_STT_BASE_URL", "").strip()
+    if not api_key or not base_url:
+        return None
+    return EvonSTTProvider(api_key=api_key, base_url=base_url)
+
+
 def _build_prisma_provider() -> Optional[STTProvider]:
     api_key = os.getenv("PRISMA_API_KEY") or os.getenv("GNANI_API_KEY")
     base_url = os.getenv("PRISMA_BASE_URL", "https://api.vachana.ai/stt/v3")
@@ -115,8 +185,23 @@ def _build_prisma_provider() -> Optional[STTProvider]:
 
 
 def create_stt_provider() -> Optional[STTProvider]:
-    """Build the configured STT provider."""
-    return _build_prisma_provider()
+    """Build the configured STT provider.
+
+    Evon is primary when ``EVON_API_KEY`` and ``EVON_STT_BASE_URL`` are set.
+    Falls back to Prisma if Evon is not configured.
+    """
+    # Try Evon first (primary)
+    provider = _build_evon_stt_provider()
+    if provider is not None:
+        return provider
+
+    # Fall back to Prisma
+    provider = _build_prisma_provider()
+    if provider is not None:
+        logger.info("Evon STT not configured, using Prisma as fallback.")
+        return provider
+
+    return None
 
 
 def convert_webm_to_wav(audio_bytes: bytes) -> bytes:

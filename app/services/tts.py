@@ -1,7 +1,6 @@
 """Text-to-speech provider abstraction with fallback support.
 
-Supports Gnani Timbre V2.5 as the primary provider.  The interface is
-designed so additional TTS providers can be added later.
+Evon is the primary TTS provider.  Gnani Timbre is available as a fallback.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional
 
+import requests
 from dotenv import load_dotenv
 from gnani.tts import GnaniTTSClient, AudioConfig
 
@@ -38,8 +38,62 @@ class TTSProvider(ABC):
         """Human-readable provider name."""
 
 
+class EvonTTSProvider(TTSProvider):
+    """Evon text-to-speech provider (primary)."""
+
+    def __init__(self, api_key: str, base_url: str):
+        self._api_key = api_key
+        self._base_url = base_url.rstrip("/")
+
+    @property
+    def name(self) -> str:
+        return "evon"
+
+    def synthesize(
+        self,
+        text: str,
+        language: str = "hi-IN",
+    ) -> bytes:
+        if not text or not text.strip():
+            raise ValueError("Text cannot be empty.")
+
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+
+        body = {
+            "text": text.strip(),
+            "language": language,
+            "voice": "Nalini",
+            "speed": 1.0,
+            "container": "mp3",
+            "sample_rate": 48000,
+            "bitrate": "128k",
+        }
+
+        try:
+            response = requests.post(
+                f"{self._base_url}/synthesize",
+                headers=headers,
+                json=body,
+                timeout=30,
+            )
+            response.raise_for_status()
+
+            audio = response.content
+            if not audio:
+                raise RuntimeError("Evon returned empty audio.")
+
+            return audio
+
+        except requests.RequestException as exc:
+            logger.error("Evon TTS connection error: %s", str(exc))
+            raise RuntimeError("Could not connect to Evon TTS.") from exc
+
+
 class TimbreTTSProvider(TTSProvider):
-    """Gnani Timbre V2.5 text-to-speech provider."""
+    """Gnani Timbre V2.5 text-to-speech provider (fallback)."""
 
     def __init__(self, api_key: str):
         self._api_key = api_key
@@ -77,6 +131,14 @@ class TimbreTTSProvider(TTSProvider):
         return audio
 
 
+def _build_evon_tts_provider() -> Optional[TTSProvider]:
+    api_key = os.getenv("EVON_API_KEY")
+    base_url = os.getenv("EVON_TTS_BASE_URL", "").strip()
+    if not api_key or not base_url:
+        return None
+    return EvonTTSProvider(api_key=api_key, base_url=base_url)
+
+
 def _build_timbre_provider() -> Optional[TTSProvider]:
     api_key = os.getenv("TIMBRE_API_KEY")
     if not api_key:
@@ -85,8 +147,23 @@ def _build_timbre_provider() -> Optional[TTSProvider]:
 
 
 def create_tts_provider() -> Optional[TTSProvider]:
-    """Build the configured TTS provider."""
-    return _build_timbre_provider()
+    """Build the configured TTS provider.
+
+    Evon is primary when ``EVON_API_KEY`` and ``EVON_TTS_BASE_URL`` are set.
+    Falls back to Timbre if Evon is not configured.
+    """
+    # Try Evon first (primary)
+    provider = _build_evon_tts_provider()
+    if provider is not None:
+        return provider
+
+    # Fall back to Timbre
+    provider = _build_timbre_provider()
+    if provider is not None:
+        logger.info("Evon TTS not configured, using Timbre as fallback.")
+        return provider
+
+    return None
 
 
 def synthesize_speech(text: str, language: str = "hi-IN") -> bytes:
