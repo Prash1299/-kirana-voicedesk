@@ -184,26 +184,6 @@ def _build_prisma_provider() -> Optional[STTProvider]:
     return PrismaSTTProvider(api_key=api_key, base_url=base_url)
 
 
-def create_stt_provider() -> Optional[STTProvider]:
-    """Build the configured STT provider.
-
-    Evon is primary when ``EVON_API_KEY`` and ``EVON_STT_BASE_URL`` are set.
-    Falls back to Prisma if Evon is not configured.
-    """
-    # Try Evon first (primary)
-    provider = _build_evon_stt_provider()
-    if provider is not None:
-        return provider
-
-    # Fall back to Prisma
-    provider = _build_prisma_provider()
-    if provider is not None:
-        logger.info("Evon STT not configured, using Prisma as fallback.")
-        return provider
-
-    return None
-
-
 def convert_webm_to_wav(audio_bytes: bytes) -> bytes:
     """Convert browser-recorded WebM audio to PCM WAV."""
 
@@ -237,8 +217,33 @@ def convert_webm_to_wav(audio_bytes: bytes) -> bytes:
     return result.stdout
 
 
+def create_stt_providers() -> list[STTProvider]:
+    """Build a list of STT providers in priority order.
+
+    Evon is first (primary) when configured; Prisma is second (fallback).
+    Returns at least one provider if any STT API key is configured.
+    """
+    providers: list[STTProvider] = []
+
+    # Evon primary
+    evon = _build_evon_stt_provider()
+    if evon is not None:
+        providers.append(evon)
+
+    # Prisma fallback
+    prisma = _build_prisma_provider()
+    if prisma is not None:
+        providers.append(prisma)
+
+    return providers
+
+
 async def transcribe_audio(audio: UploadFile) -> str:
-    """Transcribe an uploaded audio file using the configured STT provider."""
+    """Transcribe an uploaded audio file using STT providers with fallback.
+
+    Tries providers in order (Evon first, then Prisma).  If all fail,
+    raises an HTTPException from the last error.
+    """
     if not audio.filename:
         raise HTTPException(status_code=400, detail="Audio filename is required.")
 
@@ -247,11 +252,11 @@ async def transcribe_audio(audio: UploadFile) -> str:
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Audio file is empty.")
 
-    provider = create_stt_provider()
-    if provider is None:
+    providers = create_stt_providers()
+    if not providers:
         raise HTTPException(
             status_code=503,
-            detail="STT provider is not configured.",
+            detail="No STT provider is configured.",
         )
 
     filename = audio.filename.lower()
@@ -286,8 +291,23 @@ async def transcribe_audio(audio: UploadFile) -> str:
             detail="Upload an MP3, WAV, M4A, WebM, or OGG file.",
         )
 
-    return provider.transcribe(
-        audio_bytes=audio_bytes,
-        filename=filename,
-        content_type=content_type,
+    last_error: str | None = None
+
+    for provider in providers:
+        try:
+            return provider.transcribe(
+                audio_bytes=audio_bytes,
+                filename=filename,
+                content_type=content_type,
+            )
+        except HTTPException as exc:
+            last_error = exc.detail
+            logger.warning(
+                "STT provider %s failed: %s", provider.name, last_error
+            )
+            continue
+
+    raise HTTPException(
+        status_code=502,
+        detail=f"All STT providers failed. Last error: {last_error}",
     )
