@@ -167,9 +167,35 @@ def create_tts_provider() -> Optional[TTSProvider]:
 
 
 def synthesize_speech(text: str, language: str = "hi-IN") -> bytes:
-    """Convert text into MP3 audio using the configured TTS provider."""
-    provider = create_tts_provider()
-    if provider is None:
+    """Convert text into MP3 audio using the configured TTS provider.
+
+    Tries Evon first (primary), then falls back to Timbre if Evon is
+    unreachable or returns an error.
+    """
+    providers: list[TTSProvider] = []
+
+    evon = _build_evon_tts_provider()
+    if evon is not None:
+        providers.append(evon)
+
+    timbre = _build_timbre_provider()
+    if timbre is not None:
+        providers.append(timbre)
+
+    if not providers:
         raise RuntimeError("TTS provider is not configured.")
 
-    return provider.synthesize(text=text, language=language)
+    last_error: Optional[Exception] = None
+    for provider in providers:
+        try:
+            return provider.synthesize(text=text, language=language)
+        except Exception as exc:  # noqa: BLE001 - fall through to next provider
+            last_error = exc
+            logger.warning(
+                "TTS provider %s failed: %s", provider.name, exc
+            )
+            continue
+
+    raise RuntimeError(
+        f"All TTS providers failed. Last error: {last_error}"
+    )
