@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: kirana_voicedesk
+      POSTGRES_USER: kirana
+      POSTGRES_PASSWORD: local-dev-password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kirana -d kirana_voicedesk"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://kirana:local-dev-password@db:5432/kirana_voicedesk
+      PRISMA_API_KEY: ${PRISMA_API_KEY}
+      PRISMA_BASE_URL: https://api.vachana.ai/stt/v3
+      TIMBRE_API_KEY: ${TIMBRE_API_KEY}
+      TIMBRE_BASE_URL: https://api.vachana.ai/api/v1/tts/inference
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      REASONING_PROVIDER: ${REASONING_PROVIDER:-groq}
+      REASONING_MODEL: ${REASONING_MODEL:-openai/gpt-oss-20b}
+      EVON_MODE: ${EVON_MODE:-disabled}
+      EVON_BASE_URL: ${EVON_BASE_URL}
+      EVON_API_KEY: ${EVON_API_KEY}
+      EVON_MODEL_NAME: ${EVON_MODEL_NAME}
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend
+    depends_on:
+      - backend
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_BASE=http://localhost:8000
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
